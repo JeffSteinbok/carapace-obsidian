@@ -1,6 +1,6 @@
 {
   "name": "carapace-obsidian",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "🦞🐚📝 Obsidian plugin and indexer service for OpenClaw",
   "repository": {
     "type": "git",
@@ -16,7 +16,7 @@
     }
   },
   "bin": {
-    "obsidian": "./dist/bin/obsidian.js"
+    "obsidian": "./dist/bin/obsidian-vault.js"
   },
   "scripts": {
     "build": "tsup && carapace-generate-cli --entry ./dist/plugin.js --out ./dist/bin",

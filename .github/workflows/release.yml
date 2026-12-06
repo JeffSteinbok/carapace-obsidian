@@ -2,33 +2,45 @@ name: Release
 
 on:
   workflow_dispatch:
-    inputs:
-      version-bump:
-        description: |
-          Semver bump type:
-            patch — bug fixes, no API changes (1.0.0 → 1.0.1)
-            minor — new features, backwards compatible (1.0.0 → 1.1.0)
-            major — breaking changes (1.0.0 → 2.0.0)
-        required: true
-        type: choice
-        options: [patch, minor, major]
-        default: patch
-      prerelease:
-        description: |
-          Pre-release label. Leave empty for a stable release.
-          Prerelease versions publish under the label tag (e.g. "beta"), not "latest".
-        required: false
-        type: choice
-        options: ["", alpha, beta, rc]
-        default: ""
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
 
 jobs:
-  release:
-    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-release.yml@main
-    with:
-      version-bump: ${{ inputs.version-bump }}
-      prerelease: ${{ inputs.prerelease }}
+  ci:
+    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-ci.yml@main
+
+  draft:
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Draft the reviewed version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)(\.[0-9A-Za-z-]+)*)?$ ]]
+          tag="v$version"
+          args=()
+          if [[ "$version" == *-* ]]; then args+=(--prerelease); fi
+          if git ls-remote --exit-code --refs origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists. Merge a version bump before preparing another release."
+            exit 1
+          else
+            status=$?
+            [[ "$status" == 2 ]] || exit "$status"
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --title "$tag" --generate-notes "${args[@]}"
