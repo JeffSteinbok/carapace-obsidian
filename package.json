@@ -1,7 +1,7 @@
 {
   "name": "carapace-obsidian",
   "version": "1.0.1",
-  "description": "🦞🐚📝 Obsidian plugin and indexer service for OpenClaw",
+  "description": "\ud83e\udd9e\ud83d\udc1a\ud83d\udcdd Obsidian plugin and indexer service for OpenClaw",
   "repository": {
     "type": "git",
     "url": "https://github.com/JeffSteinbok/carapace-obsidian"
@@ -68,5 +68,8 @@
       "./dist/adapter.js"
     ]
   },
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.16.0"
+  }
 }

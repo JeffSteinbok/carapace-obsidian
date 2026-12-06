@@ -43,6 +43,8 @@ Built with [carapace-plugin-sdk](https://github.com/JeffSteinbok/carapace-plugin
 
 ### 1. Clone and build
 
+Use Node.js 22.16.0 or later for the built-in SQLite reader and its busy timeout.
+
 ```bash
 git clone https://github.com/JeffSteinbok/carapace-obsidian.git
 cd carapace-obsidian
@@ -152,14 +154,13 @@ package's production `dependencies`. What goes in the pack is controlled by
 `"files"` in `package.json`; the deploy script lists the packed files and
 refuses to deploy if `src/`, `tests/` or `node_modules/` end up in it.
 
-> **Known limitation:** the plugin reads the index with `better-sqlite3`, a
-> native addon. OpenClaw installs managed plugin dependencies with
-> `--ignore-scripts`, so the addon's native binding is not built and index
-> queries fail. Until the reader moves off native modules, keep loading this
-> plugin from the checkout via `plugins.load.paths`.
+The OpenClaw plugin reads the index with Node’s built-in `node:sqlite`. The
+separate indexer (`dist/service/index.js`) still uses `better-sqlite3` to write
+the index. Install the indexer from the checkout with a normal `npm install`
+so npm can prepare its native binding, then run it as described in step 3.
 
-The indexer (`dist/service/index.js`) is a separate systemd service, not part
-of the plugin; it keeps running from the checkout as described in step 3.
+When consuming raw query rows in code, use property access or `Object.hasOwn()`.
+Rows returned by `node:sqlite` have a null prototype.
 
 ---
 
