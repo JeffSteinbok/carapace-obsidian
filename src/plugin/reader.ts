@@ -8,8 +8,7 @@
 
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import Database from "better-sqlite3";
-import type BetterSqlite3 from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import {
   validateSchemaVersion,
   type SearchResult,
@@ -32,7 +31,7 @@ export type ReaderStatus =
 // ---------------------------------------------------------------------------
 
 export class VaultReader {
-  private db: BetterSqlite3.Database | null = null;
+  private db: DatabaseSync | null = null;
   private indexPath: string;
 
   constructor(indexPath: string) {
@@ -47,10 +46,7 @@ export class VaultReader {
     }
 
     try {
-      const db = new Database(this.indexPath, { readonly: true, fileMustExist: true });
-      db.pragma("query_only = ON");
-      db.pragma("busy_timeout = 3000");
-      this.db = db;
+      this.db = new DatabaseSync(this.indexPath, { readOnly: true, timeout: 3000 });
     } catch {
       // DB may be locked or corrupted — we'll report status
       this.db = null;
@@ -122,7 +118,7 @@ export class VaultReader {
 
     let results: SearchResult[];
     try {
-      results = ftsStmt.all({ query: prefixQuery, limit }) as SearchResult[];
+      results = ftsStmt.all({ query: prefixQuery, limit }) as unknown as SearchResult[];
     } catch {
       results = [];
     }
@@ -158,13 +154,13 @@ export class VaultReader {
       ORDER BY n.mtime_ms DESC
       LIMIT @limit
     `);
-    return stmt.all({ pattern, pattern2: query, limit }) as SearchResult[];
+    return stmt.all({ pattern, pattern2: query, limit }) as unknown as SearchResult[];
   }
 
   readNote(relPath: string): NoteRecord | null {
     if (!this.db) return null;
     const stmt = this.db.prepare("SELECT * FROM notes WHERE path = ?");
-    return (stmt.get(relPath) as NoteRecord) ?? null;
+    return (stmt.get(relPath) as unknown as NoteRecord) ?? null;
   }
 
   listRecent(limit: number = 20): RecentNote[] {
@@ -175,7 +171,7 @@ export class VaultReader {
       ORDER BY mtime_ms DESC
       LIMIT ?
     `);
-    return stmt.all(limit) as RecentNote[];
+    return stmt.all(limit) as unknown as RecentNote[];
   }
 
   listTags(): string[] {

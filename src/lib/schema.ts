@@ -81,7 +81,9 @@ export function initSchema(db: Database.Database): void {
  *
  * @returns true if schema version matches, false otherwise
  */
-export function validateSchemaVersion(db: Database.Database): boolean {
-  const row = db.pragma("user_version", { simple: true });
-  return Number(row) === SCHEMA_VERSION;
+export function validateSchemaVersion(db: {
+  prepare(sql: string): { get(): unknown };
+}): boolean {
+  const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
+  return row.user_version === SCHEMA_VERSION;
 }
