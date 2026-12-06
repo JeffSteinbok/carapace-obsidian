@@ -64,7 +64,9 @@ describe("resolveSafePath", () => {
   it("rejects symlink escaping vault", () => {
     const linkPath = join(VAULT_ROOT, "escape-link.md");
     try {
-      symlinkSync("/etc/hostname", linkPath);
+      const outsidePath = join(TEST_ROOT, "outside.md");
+      writeFileSync(outsidePath, "outside the vault");
+      symlinkSync(outsidePath, linkPath);
       expect(() => resolveSafePath(VAULT_ROOT, "escape-link.md")).toThrow(/escapes vault root/);
     } finally {
       try { rmSync(linkPath); } catch { /* ignore */ }
