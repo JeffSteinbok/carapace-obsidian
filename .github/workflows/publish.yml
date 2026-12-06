@@ -20,6 +20,15 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Require the release commit on main
+        run: |
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::The release commit must be reachable from main."
+            exit 1
+          fi
 
       - uses: actions/setup-node@v6
         with:
