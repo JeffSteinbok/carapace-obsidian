@@ -220,3 +220,12 @@ obsidian-indexer.service   systemd unit template
 ## License
 
 MIT
+
+## Releasing
+
+Merge the version change in a PR, then run the **Release** workflow from
+`main`. It runs CI and creates a draft GitHub release pointing at that commit.
+Review the draft notes and publish the release to trigger **Publish package**.
+
+Configure npm trusted publishing for `publish.yml` or supply a publish token
+as `NPM_TOKEN`. The workflow attaches provenance in either case.
