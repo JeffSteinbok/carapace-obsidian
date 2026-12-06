@@ -3,6 +3,7 @@ import { definePluginConfig } from "carapace-plugin-sdk/tsup";
 
 export default defineConfig([
   definePluginConfig({
+    removeNodeProtocol: false,
     entry: [
       "src/plugin.ts",
       "src/index.ts",
