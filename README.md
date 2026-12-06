@@ -43,7 +43,8 @@ Built with [carapace-plugin-sdk](https://github.com/JeffSteinbok/carapace-plugin
 
 ### 1. Clone and build
 
-Use Node.js 22.16.0 or later for the built-in SQLite reader and its busy timeout.
+Use Node.js 22.16.0 or later on the 22.x line, or Node.js 24.0.0 or later, for
+the built-in SQLite reader and its busy timeout.
 
 ```bash
 git clone https://github.com/JeffSteinbok/carapace-obsidian.git
