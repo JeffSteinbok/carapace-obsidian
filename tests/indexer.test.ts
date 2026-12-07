@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { mkdirSync, writeFileSync, rmSync, unlinkSync, renameSync, realpathSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, unlinkSync, renameSync, realpathSync, existsSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
@@ -265,7 +265,7 @@ describe("index exclusions", () => {
     }
   }, 10000);
 
-  it("uses the on-disk spelling of exclusions on a case-insensitive filesystem", async ({ skip }) => {
+  it("keeps folders excluded after a case-only rename on a case-insensitive filesystem", async ({ skip }) => {
     const vaultRoot = join(TEST_ROOT, "case-exclusions-vault");
     const indexLocation = join(TEST_ROOT, "case-exclusions.db");
     mkdirSync(join(vaultRoot, "Private"), { recursive: true });
@@ -277,7 +277,31 @@ describe("index exclusions", () => {
     try {
       await indexer.start();
       expect(indexer.getNoteCount()).toBe(0);
-      writeFileSync(join(vaultRoot, "Private/also-ignored.md"), "# Also ignored");
+      renameSync(join(vaultRoot, "Private"), join(vaultRoot, "PRIVATE"));
+      expect(existsSync(join(vaultRoot, "PRIVATE/ignored.md"))).toBe(true);
+      writeFileSync(join(vaultRoot, "PRIVATE/also-ignored.md"), "# Also ignored");
+      writeFileSync(join(vaultRoot, "kept.md"), "# Kept");
+      const db = new Database(indexLocation, { readonly: true });
+      try {
+        await expect.poll(() => db.prepare("SELECT path FROM notes ORDER BY path").all(), { timeout: 5000 })
+          .toEqual([{ path: "kept.md" }]);
+      } finally {
+        db.close();
+      }
+    } finally {
+      await indexer.shutdown();
+    }
+  }, 10000);
+  it("continues indexing regular files in a vault containing a symlink loop", async () => {
+    const vaultRoot = join(TEST_ROOT, "loop-vault");
+    const indexLocation = join(TEST_ROOT, "loop.db");
+    mkdirSync(vaultRoot, { recursive: true });
+    symlinkSync("loop.md", join(vaultRoot, "loop.md"));
+    const indexer = new VaultIndexer({ vaultRoot, indexLocation }, ["Private"]);
+    try {
+      await indexer.start();
+      expect(indexer.getNoteCount()).toBe(0);
+      symlinkSync("new-loop.md", join(vaultRoot, "new-loop.md"));
       writeFileSync(join(vaultRoot, "kept.md"), "# Kept");
       const db = new Database(indexLocation, { readonly: true });
       try {

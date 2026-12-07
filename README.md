@@ -101,7 +101,7 @@ Environment variables:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `OBSIDIAN_VAULT_ROOT` | Absolute path to the Obsidian vault directory | *(required)* |
-| `OBSIDIAN_EXCLUDE` | Comma-separated vault-relative folders to omit from the index, e.g. `Private,Notes/Archive` | *(empty)* |
+| `OBSIDIAN_EXCLUDE` | Comma-separated, case-insensitive vault-relative folders to omit from the index, e.g. `Private,Notes/Archive` | *(empty)* |
 | `OBSIDIAN_INDEX_LOCATION` | Path for the SQLite FTS5 database (must be outside the vault) | `~/.openclaw/obsidian-index.db` |
 
 On startup, the indexer removes any previously indexed notes from excluded
