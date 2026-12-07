@@ -292,6 +292,27 @@ describe("index exclusions", () => {
       await indexer.shutdown();
     }
   }, 10000);
+  it("excludes folders with canonically equivalent Unicode names", async () => {
+    const vaultRoot = join(TEST_ROOT, "unicode-exclusions-vault");
+    const indexLocation = join(TEST_ROOT, "unicode-exclusions.db");
+    const folder = "Cafe\u0301";
+    mkdirSync(join(vaultRoot, folder), { recursive: true });
+    writeFileSync(join(vaultRoot, folder, "ignored.md"), "# Ignored");
+    writeFileSync(join(vaultRoot, "kept.md"), "# Kept");
+    const indexer = new VaultIndexer({ vaultRoot, indexLocation }, ["Caf\u00e9"]);
+    try {
+      await indexer.start();
+      const db = new Database(indexLocation, { readonly: true });
+      try {
+        expect(db.prepare("SELECT path FROM notes").all()).toEqual([{ path: "kept.md" }]);
+      } finally {
+        db.close();
+      }
+    } finally {
+      await indexer.shutdown();
+    }
+  });
+
   it("continues indexing regular files in a vault containing a symlink loop", async () => {
     const vaultRoot = join(TEST_ROOT, "loop-vault");
     const indexLocation = join(TEST_ROOT, "loop.db");

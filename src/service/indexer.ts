@@ -42,7 +42,7 @@ export class VaultIndexer {
       if (isAbsolute(folder) || isAbsolute(path) || !path || path === ".." || path.startsWith(".." + sep)) {
         throw new Error(`Expected a vault-relative folder in OBSIDIAN_EXCLUDE: ${folder}`);
       }
-      return path.toLowerCase();
+      return path.normalize("NFC").toLowerCase();
     });
     validateIndexLocation(this.vaultRoot, config.indexLocation);
 
@@ -251,7 +251,7 @@ export class VaultIndexer {
 
   private isExcluded(path: string): boolean {
     if (this.excludedFolders.length === 0) return false;
-    const vaultPath = relative(this.vaultRoot, path).toLowerCase();
+    const vaultPath = relative(this.vaultRoot, path).normalize("NFC").toLowerCase();
     return this.excludedFolders.some(folder => vaultPath === folder || vaultPath.startsWith(folder + sep));
   }
 
