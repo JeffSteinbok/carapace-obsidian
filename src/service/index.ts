@@ -24,7 +24,9 @@ async function main(): Promise<void> {
 
   log.info("obsidian-indexer starting", { vaultRoot, indexLocation });
 
-  const indexer = new VaultIndexer({ vaultRoot, indexLocation });
+  const excludedFolders = process.env["OBSIDIAN_EXCLUDE"]?.split(",").map(folder => folder.trim()).filter(Boolean);
+  process.umask(0o077);
+  const indexer = new VaultIndexer({ vaultRoot, indexLocation }, excludedFolders);
 
   // Graceful shutdown
   const shutdown = async (signal: string) => {

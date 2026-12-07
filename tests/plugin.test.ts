@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdirSync, writeFileSync, rmSync, symlinkSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, symlinkSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
@@ -18,7 +18,7 @@ import { handleSearch, handleRead, handleRecent, handleTags, handleBacklinks, ha
 // Test vault setup
 // ---------------------------------------------------------------------------
 
-const TEST_ROOT = join(tmpdir(), `carapace-obsidian-test-${Date.now()}`);
+const TEST_ROOT = join(realpathSync(tmpdir()), `carapace-obsidian-test-${Date.now()}`);
 const VAULT_ROOT = join(TEST_ROOT, "vault");
 const INDEX_PATH = join(TEST_ROOT, "index.db");
 
@@ -101,7 +101,7 @@ title: Appliances
 Washing Machine
 LG WM3900HWA
 
-Washer/Dryer combo available.
+Washer/Dryer combo available. Ordering includes code 50%_off.
 
 Dryer
 LG: DLEX3900W
@@ -186,6 +186,18 @@ describe("VaultReader", () => {
   it("prefix-matches partial words", () => {
     const results = reader.search("batter", 10);
     expect(results.length).toBeGreaterThan(0);
+  });
+
+  it("prefix-matches terms containing an FTS operator substring", () => {
+    expect(reader.search("ORDER wash", 10).map(result => result.path))
+      .toContain("Reference/Appliances.md");
+  });
+
+  it("treats LIKE wildcards as literal characters in fallback searches", () => {
+    expect(reader.search("50%_off", 10).map(result => result.path))
+      .toContain("Reference/Appliances.md");
+    expect(reader.search("%_", 10).map(result => result.path))
+      .toEqual(["Reference/Appliances.md"]);
   });
 
   it("supports OR queries", () => {

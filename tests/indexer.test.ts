@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { mkdirSync, writeFileSync, rmSync, unlinkSync, renameSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, unlinkSync, renameSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
@@ -16,7 +16,7 @@ import { VaultIndexer } from "../src/service/indexer.js";
 // Test vault setup
 // ---------------------------------------------------------------------------
 
-const TEST_ROOT = join(tmpdir(), `obsidian-indexer-test-${Date.now()}`);
+const TEST_ROOT = join(realpathSync(tmpdir()), `obsidian-indexer-test-${Date.now()}`);
 const VAULT_ROOT = join(TEST_ROOT, "vault");
 const INDEX_PATH = join(TEST_ROOT, "index.db");
 
@@ -230,6 +230,41 @@ describe("reconciliation", () => {
 // ---------------------------------------------------------------------------
 // File watcher tests
 // ---------------------------------------------------------------------------
+
+describe("index exclusions", () => {
+  it("reconciles existing entries and skips new notes in excluded folders", async () => {
+    const vaultRoot = join(TEST_ROOT, "exclusions-vault");
+    const indexLocation = join(TEST_ROOT, "exclusions.db");
+    const config = { vaultRoot, indexLocation };
+    mkdirSync(join(vaultRoot, "Notes/Archive"), { recursive: true });
+    mkdirSync(join(vaultRoot, "Notes/Archive Copy"), { recursive: true });
+    writeFileSync(join(vaultRoot, "Notes/Archive/old.md"), "# Old");
+    const initial = new VaultIndexer(config);
+    try {
+      await initial.start();
+      expect(initial.getNoteCount()).toBe(1);
+    } finally {
+      await initial.shutdown();
+    }
+
+    const indexer = new VaultIndexer(config, ["Notes/Archive"]);
+    try {
+      await indexer.start();
+      expect(indexer.getNoteCount()).toBe(0);
+      writeFileSync(join(vaultRoot, "Notes/Archive/ignored.md"), "# Ignored");
+      writeFileSync(join(vaultRoot, "Notes/Archive Copy/kept.md"), "# Kept");
+      const db = new Database(indexLocation, { readonly: true });
+      try {
+        await expect.poll(() => db.prepare("SELECT path FROM notes ORDER BY path").all())
+          .toEqual([{ path: "Notes/Archive Copy/kept.md" }]);
+      } finally {
+        db.close();
+      }
+    } finally {
+      await indexer.shutdown();
+    }
+  });
+});
 
 describe("file watcher", () => {
   const watchVault = join(TEST_ROOT, "watch-vault");

@@ -9,7 +9,7 @@
  */
 
 import { readFileSync, statSync, readdirSync, mkdirSync } from "node:fs";
-import { join, relative, dirname, extname, basename } from "node:path";
+import { join, relative, dirname, extname, isAbsolute, resolve, sep } from "node:path";
 import Database from "better-sqlite3";
 import type BetterSqlite3 from "better-sqlite3";
 import { watch } from "chokidar";
@@ -30,12 +30,21 @@ import { log } from "./log.js";
 export class VaultIndexer {
   private db: BetterSqlite3.Database;
   private vaultRoot: string;
+  private excludedFolders: string[];
   private watcher: FSWatcher | null = null;
   private statsInterval: ReturnType<typeof setInterval> | null = null;
   private changesSinceLastLog = 0;
 
-  constructor(config: VaultConfig) {
+  constructor(config: VaultConfig, excludedFolders: readonly string[] = []) {
     this.vaultRoot = canonicalizeVaultRoot(config.vaultRoot);
+    this.excludedFolders = excludedFolders.map((folder) => {
+      const absolute = resolve(this.vaultRoot, folder);
+      const rel = relative(this.vaultRoot, absolute);
+      if (isAbsolute(folder) || isAbsolute(rel) || !rel || rel === ".." || rel.startsWith(".." + sep)) {
+        throw new Error(`Expected a vault-relative folder in OBSIDIAN_EXCLUDE: ${folder}`);
+      }
+      return absolute;
+    });
     validateIndexLocation(this.vaultRoot, config.indexLocation);
 
     // Ensure index directory exists
@@ -241,6 +250,10 @@ export class VaultIndexer {
   // File discovery
   // -------------------------------------------------------------------------
 
+  private isExcluded(path: string): boolean {
+    return this.excludedFolders.some(folder => path === folder || path.startsWith(folder + sep));
+  }
+
   private collectMarkdownFiles(dir: string): string[] {
     const files: string[] = [];
     try {
@@ -249,6 +262,7 @@ export class VaultIndexer {
         if (entry.name.startsWith(".")) continue;
 
         const fullPath = join(dir, entry.name);
+        if (this.isExcluded(fullPath)) continue;
         if (entry.isDirectory()) {
           files.push(...this.collectMarkdownFiles(fullPath));
         } else if (entry.isFile() && extname(entry.name).toLowerCase() === ".md") {
@@ -271,7 +285,7 @@ export class VaultIndexer {
 
     return new Promise((resolve) => {
       this.watcher = watch(this.vaultRoot, {
-        ignored: /(^|[/\\])\./,
+        ignored: (path) => /(^|[/\\])\./.test(path) || this.isExcluded(path),
         persistent: true,
         followSymlinks: false,
         ignoreInitial: true,

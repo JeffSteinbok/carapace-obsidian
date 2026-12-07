@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdirSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, symlinkSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -12,7 +12,7 @@ import {
   validateIndexLocation,
 } from "../src/lib/security.js";
 
-const TEST_ROOT = join(tmpdir(), `obsidian-security-test-${Date.now()}`);
+const TEST_ROOT = join(realpathSync(tmpdir()), `obsidian-security-test-${Date.now()}`);
 const VAULT_ROOT = join(TEST_ROOT, "vault");
 
 beforeAll(() => {
@@ -59,6 +59,17 @@ describe("resolveSafePath", () => {
   it("allows nonexistent file paths inside vault", () => {
     const result = resolveSafePath(VAULT_ROOT, "new-note.md");
     expect(result).toBe(join(VAULT_ROOT, "new-note.md"));
+  });
+
+  it("allows new note names that start with two dots", () => {
+    expect(resolveSafePath(VAULT_ROOT, "..draft.md")).toBe(join(VAULT_ROOT, "..draft.md"));
+  });
+
+  it("resolves new paths through an in-vault directory symlink", () => {
+    const linkPath = join(VAULT_ROOT, "Projects Alias");
+    symlinkSync(join(VAULT_ROOT, "Projects"), linkPath);
+    expect(resolveSafePath(VAULT_ROOT, "Projects Alias/Drafts/new.md"))
+      .toBe(join(VAULT_ROOT, "Projects/Drafts/new.md"));
   });
 
   it("rejects symlink escaping vault", () => {
