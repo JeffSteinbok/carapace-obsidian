@@ -5,7 +5,7 @@
  * to the configured vault root directory.
  */
 
-import { resolve, relative, sep } from "node:path";
+import { resolve, relative, sep, isAbsolute, dirname, basename, join } from "node:path";
 import { realpathSync, lstatSync } from "node:fs";
 
 /**
@@ -24,35 +24,37 @@ export function resolveSafePath(vaultRoot: string, requestedPath: string): strin
 
   // Reject obviously malicious patterns before doing any filesystem work
   const normalized = requestedPath.replace(/\\/g, "/");
-  if (normalized.startsWith("/") || normalized.includes("\0")) {
+  if (isAbsolute(requestedPath) || normalized.startsWith("/") || normalized.includes("\0")) {
     throw new Error("Invalid path: absolute paths and null bytes are not allowed");
   }
 
-  // Join and canonicalize
-  const joined = resolve(vaultRoot, requestedPath);
-
-  let canonical: string;
-  try {
-    canonical = realpathSync(joined);
-  } catch (e: unknown) {
-    const code = (e as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") {
-      // File doesn't exist yet — check the joined path directly
-      const rel = relative(vaultRoot, joined);
-      if (rel.startsWith("..") || rel.startsWith(sep + sep)) {
-        throw new Error("Path escapes vault root");
-      }
-      return joined;
+  const assertInVault = (path: string) => {
+    const rel = relative(vaultRoot, path);
+    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+      throw new Error("Path escapes vault root");
     }
-    throw e;
-  }
+  };
 
-  // Ensure canonical path is within the canonical vault root
-  if (!canonical.startsWith(vaultRoot + sep) && canonical !== vaultRoot) {
-    throw new Error("Path escapes vault root");
-  }
+  let ancestor = resolve(vaultRoot, requestedPath);
+  assertInVault(ancestor);
+  const missing: string[] = [];
 
-  return canonical;
+  for (;;) {
+    let canonical: string;
+    try {
+      canonical = realpathSync(ancestor);
+    } catch (e: unknown) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT" || ancestor === vaultRoot) throw e;
+      // A dangling symlink exists even though its target does not.
+      if (lstatSync(ancestor, { throwIfNoEntry: false })?.isSymbolicLink()) throw e;
+      missing.unshift(basename(ancestor));
+      ancestor = dirname(ancestor);
+      continue;
+    }
+
+    assertInVault(canonical);
+    return join(canonical, ...missing);
+  }
 }
 
 /**

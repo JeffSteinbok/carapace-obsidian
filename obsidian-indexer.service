@@ -4,8 +4,9 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/node %h/git/carapace-obsidian/dist/service/index.js
-Environment=OBSIDIAN_VAULT_ROOT=%h/OneDrive/JeffBrain
+UMask=0077
+ExecStart=/usr/bin/node %h/path/to/carapace-obsidian/dist/service/index.js
+Environment=OBSIDIAN_VAULT_ROOT=%h/path/to/vault
 Environment=OBSIDIAN_INDEX_LOCATION=%h/.openclaw/obsidian-index.db
 Restart=on-failure
 RestartSec=10

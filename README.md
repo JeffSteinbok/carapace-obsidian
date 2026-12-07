@@ -86,7 +86,7 @@ systemctl --user status obsidian-indexer
 journalctl --user -u obsidian-indexer -f
 ```
 
-**macOS (launchd):** create `~/Library/LaunchAgents/com.openclaw.obsidian-indexer.plist` with `ProgramArguments` set to `/path/to/node /path/to/carapace-obsidian/dist/service/index.js`, the two variables below under `EnvironmentVariables`, `RunAtLoad` and `KeepAlive` set to true, and `StandardOutPath`/`StandardErrorPath` pointing at a log file (e.g. `~/Library/Logs/openclaw-obsidian-indexer.log`). Then:
+**macOS (launchd):** create `~/Library/LaunchAgents/com.openclaw.obsidian-indexer.plist` with `ProgramArguments` set to `/path/to/node /path/to/carapace-obsidian/dist/service/index.js`, the applicable variables below under `EnvironmentVariables`, `RunAtLoad` and `KeepAlive` set to true, and `StandardOutPath`/`StandardErrorPath` pointing at a log file (e.g. `~/Library/Logs/openclaw-obsidian-indexer.log`). Then:
 
 ```bash
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.openclaw.obsidian-indexer.plist
@@ -101,7 +101,12 @@ Environment variables:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `OBSIDIAN_VAULT_ROOT` | Absolute path to the Obsidian vault directory | *(required)* |
+| `OBSIDIAN_EXCLUDE` | Comma-separated, case-insensitive vault-relative folders to omit from the index, e.g. `Private,Notes/Archive` | *(empty)* |
 | `OBSIDIAN_INDEX_LOCATION` | Path for the SQLite FTS5 database (must be outside the vault) | `~/.openclaw/obsidian-index.db` |
+
+On startup, the indexer removes any previously indexed notes from excluded
+folders. The exclusion applies to indexed results. Direct vault tools use
+their configured vault root. New index files have owner-only permissions.
 
 ### 4. Register in OpenClaw
 
@@ -195,7 +200,7 @@ export OBSIDIAN_VAULT_INDEX_LOCATION="~/.openclaw/obsidian-index.db"
 ```bash
 npm install
 npm run build
-npm test          # 114 tests across 5 suites
+npm test
 ```
 
 ### Project structure
@@ -223,11 +228,8 @@ obsidian-indexer.service   systemd unit template
 
 MIT
 
-## Releasing
+## Packaging
 
-Merge the version change in a PR, then run the **Release** workflow from
-`main`. It runs CI and creates a draft GitHub release pointing at that commit.
-Review the draft notes and publish the release to trigger **Publish package**.
-
-Configure npm trusted publishing for `publish.yml` or supply a publish token
-as `NPM_TOKEN`. The workflow attaches provenance in either case.
+Build and pack from a checkout with `npm run deploy`. Install the resulting
+local archive using the command shown above. CI builds and tests pull requests
+and pushes to `main`.

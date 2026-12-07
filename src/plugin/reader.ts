@@ -131,7 +131,7 @@ export class VaultReader {
 
   /** Convert "washing machine" → "washing* machine*" for prefix matching. */
   private toPrefixQuery(query: string): string {
-    if (/[*"()]|AND|OR|NOT|NEAR/.test(query)) return query;
+    if (/[*"()]|\b(?:AND|OR|NOT|NEAR)\b/.test(query)) return query;
     return query
       .split(/\s+/)
       .filter(Boolean)
@@ -142,7 +142,7 @@ export class VaultReader {
   /** Substring fallback using LIKE — slower but catches things FTS5 misses. */
   private searchLikeFallback(query: string, limit: number): SearchResult[] {
     if (!this.db) return [];
-    const pattern = `%${query}%`;
+    const pattern = `%${query.replace(/[!%_]/g, "!$&")}%`;
     const stmt = this.db.prepare(`
       SELECT
         n.path,
@@ -150,7 +150,8 @@ export class VaultReader {
         substr(n.content, max(1, instr(lower(n.content), lower(@pattern2)) - 60), 120) AS snippet,
         0 AS rank
       FROM notes n
-      WHERE lower(n.content) LIKE lower(@pattern) OR lower(n.title) LIKE lower(@pattern)
+      WHERE lower(n.content) LIKE lower(@pattern) ESCAPE '!'
+         OR lower(n.title) LIKE lower(@pattern) ESCAPE '!'
       ORDER BY n.mtime_ms DESC
       LIMIT @limit
     `);
