@@ -8,7 +8,7 @@
  * - Schema versioning via PRAGMA user_version
  */
 
-import { readFileSync, statSync, readdirSync, mkdirSync } from "node:fs";
+import { readFileSync, statSync, readdirSync, mkdirSync, realpathSync } from "node:fs";
 import { join, relative, dirname, extname, isAbsolute, resolve, sep } from "node:path";
 import Database from "better-sqlite3";
 import type BetterSqlite3 from "better-sqlite3";
@@ -23,6 +23,15 @@ import {
 } from "../lib/index.js";
 import { log } from "./log.js";
 
+function realpathIfExists(path: string): string | undefined {
+  try {
+    return realpathSync.native(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Indexer class
 // ---------------------------------------------------------------------------
@@ -31,20 +40,28 @@ export class VaultIndexer {
   private db: BetterSqlite3.Database;
   private vaultRoot: string;
   private excludedFolders: string[];
+  private missingExcludedFolders: string[] = [];
   private watcher: FSWatcher | null = null;
   private statsInterval: ReturnType<typeof setInterval> | null = null;
   private changesSinceLastLog = 0;
 
   constructor(config: VaultConfig, excludedFolders: readonly string[] = []) {
-    this.vaultRoot = canonicalizeVaultRoot(config.vaultRoot);
-    this.excludedFolders = excludedFolders.map((folder) => {
+    this.vaultRoot = realpathSync.native(canonicalizeVaultRoot(config.vaultRoot));
+    this.excludedFolders = [];
+    for (const folder of excludedFolders) {
       const absolute = resolve(this.vaultRoot, folder);
-      const rel = relative(this.vaultRoot, absolute);
-      if (isAbsolute(folder) || isAbsolute(rel) || !rel || rel === ".." || rel.startsWith(".." + sep)) {
+      if (isAbsolute(folder) || !this.isVaultDescendant(absolute)) {
         throw new Error(`Expected a vault-relative folder in OBSIDIAN_EXCLUDE: ${folder}`);
       }
-      return absolute;
-    });
+      const canonical = realpathIfExists(absolute);
+      if (canonical === undefined) {
+        this.missingExcludedFolders.push(absolute);
+      } else if (this.isVaultDescendant(canonical)) {
+        this.excludedFolders.push(canonical);
+      } else {
+        throw new Error(`Folder in OBSIDIAN_EXCLUDE resolves outside the vault: ${folder}`);
+      }
+    }
     validateIndexLocation(this.vaultRoot, config.indexLocation);
 
     // Ensure index directory exists
@@ -250,8 +267,23 @@ export class VaultIndexer {
   // File discovery
   // -------------------------------------------------------------------------
 
+  private isVaultDescendant(path: string): boolean {
+    const rel = relative(this.vaultRoot, path);
+    return !!rel && !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep);
+  }
+
   private isExcluded(path: string): boolean {
-    return this.excludedFolders.some(folder => path === folder || path.startsWith(folder + sep));
+    const matches = (folder: string) => path === folder || path.startsWith(folder + sep);
+    return this.excludedFolders.some(matches) || this.missingExcludedFolders.some(folder => {
+      const canonical = realpathIfExists(folder);
+      return matches(folder) || (canonical !== undefined && this.isVaultDescendant(canonical) && matches(canonical));
+    });
+  }
+
+  private isWatcherPathExcluded(path: string): boolean {
+    if (this.excludedFolders.length === 0 && this.missingExcludedFolders.length === 0) return false;
+    const absolute = resolve(path);
+    return this.isExcluded(realpathIfExists(absolute) ?? absolute);
   }
 
   private collectMarkdownFiles(dir: string): string[] {
@@ -285,7 +317,7 @@ export class VaultIndexer {
 
     return new Promise((resolve) => {
       this.watcher = watch(this.vaultRoot, {
-        ignored: (path) => /(^|[/\\])\./.test(path) || this.isExcluded(path),
+        ignored: (path) => /(^|[/\\])\./.test(path) || this.isWatcherPathExcluded(path),
         persistent: true,
         followSymlinks: false,
         ignoreInitial: true,

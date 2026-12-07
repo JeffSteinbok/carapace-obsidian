@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { mkdirSync, writeFileSync, rmSync, unlinkSync, renameSync, realpathSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, unlinkSync, renameSync, realpathSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
@@ -255,7 +255,7 @@ describe("index exclusions", () => {
       writeFileSync(join(vaultRoot, "Notes/Archive Copy/kept.md"), "# Kept");
       const db = new Database(indexLocation, { readonly: true });
       try {
-        await expect.poll(() => db.prepare("SELECT path FROM notes ORDER BY path").all())
+        await expect.poll(() => db.prepare("SELECT path FROM notes ORDER BY path").all(), { timeout: 5000 })
           .toEqual([{ path: "Notes/Archive Copy/kept.md" }]);
       } finally {
         db.close();
@@ -263,7 +263,33 @@ describe("index exclusions", () => {
     } finally {
       await indexer.shutdown();
     }
-  });
+  }, 10000);
+
+  it("uses the on-disk spelling of exclusions on a case-insensitive filesystem", async ({ skip }) => {
+    const vaultRoot = join(TEST_ROOT, "case-exclusions-vault");
+    const indexLocation = join(TEST_ROOT, "case-exclusions.db");
+    mkdirSync(join(vaultRoot, "Private"), { recursive: true });
+    if (!existsSync(join(vaultRoot, "private"))) {
+      skip("The test volume is case-sensitive");
+    }
+    writeFileSync(join(vaultRoot, "Private/ignored.md"), "# Ignored");
+    const indexer = new VaultIndexer({ vaultRoot, indexLocation }, ["private"]);
+    try {
+      await indexer.start();
+      expect(indexer.getNoteCount()).toBe(0);
+      writeFileSync(join(vaultRoot, "Private/also-ignored.md"), "# Also ignored");
+      writeFileSync(join(vaultRoot, "kept.md"), "# Kept");
+      const db = new Database(indexLocation, { readonly: true });
+      try {
+        await expect.poll(() => db.prepare("SELECT path FROM notes ORDER BY path").all(), { timeout: 5000 })
+          .toEqual([{ path: "kept.md" }]);
+      } finally {
+        db.close();
+      }
+    } finally {
+      await indexer.shutdown();
+    }
+  }, 10000);
 });
 
 describe("file watcher", () => {
@@ -287,18 +313,15 @@ describe("file watcher", () => {
   it("detects new files", async () => {
     writeFileSync(join(watchVault, "new-note.md"), "# New Note\n\nFresh content. #fresh", "utf-8");
 
-    // Wait for chokidar to detect the change (awaitWriteFinish stabilityThreshold = 300ms)
-    await new Promise((r) => setTimeout(r, 1500));
-
     const db = new Database(watchIndex, { readonly: true });
-    const note = db
-      .prepare("SELECT title FROM notes WHERE path = ?")
-      .get("new-note.md") as { title: string } | undefined;
-    db.close();
-
-    expect(note).toBeDefined();
-    expect(note!.title).toBe("New Note");
-  });
+    try {
+      const readTitle = db.prepare("SELECT title FROM notes WHERE path = ?");
+      await expect.poll(() => readTitle.get("new-note.md"), { timeout: 5000 })
+        .toEqual({ title: "New Note" });
+    } finally {
+      db.close();
+    }
+  }, 10000);
 
   it("detects file modifications", async () => {
     writeFileSync(join(watchVault, "existing.md"), "# Existing\n\nUpdated content. #updated", "utf-8");
