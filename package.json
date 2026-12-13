@@ -20,7 +20,7 @@
   },
   "scripts": {
     "build": "tsup && carapace-generate-cli --entry ./dist/plugin.js --out ./dist/bin",
-    "prepare": "npm run build",
+    "prepare": "npm run build && node scripts/prepare-package.mjs",
     "start:indexer": "node dist/service/index.js",
     "test": "vitest run",
     "deploy": "node scripts/deploy.mjs"
@@ -74,7 +74,13 @@
   "openclaw": {
     "extensions": [
       "./dist/adapter.js"
-    ]
+    ],
+    "compat": {
+      "pluginApi": ">=2026.11.10"
+    },
+    "build": {
+      "openclawVersion": "2026.11.10"
+    }
   },
   "license": "MIT",
   "engines": {
