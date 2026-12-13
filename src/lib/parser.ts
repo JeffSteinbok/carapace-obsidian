@@ -11,9 +11,16 @@ import type { ParsedNote, WikiLink } from "./types.js";
 // Frontmatter
 // ---------------------------------------------------------------------------
 
+function rejectJavaScript(): never {
+  throw new Error("JavaScript frontmatter is disabled");
+}
+
 export function parseFrontmatter(raw: string): { content: string; frontmatter: Record<string, unknown> } {
   try {
-    const result = matter(raw);
+    // Keep gray-matter's safeLoad YAML parser, but disable its eval-based engine.
+    const result = matter(raw, {
+      engines: { js: rejectJavaScript, javascript: rejectJavaScript },
+    });
     return {
       content: result.content,
       frontmatter: (result.data as Record<string, unknown>) ?? {},
