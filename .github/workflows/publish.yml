@@ -1,0 +1,226 @@
+name: Publish package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: Release tag with an attached package. Select the same tag as the workflow ref.
+        required: true
+        type: string
+      release-sha:
+        description: Expected release commit from the release event (optional for manual recovery).
+        type: string
+      release-digest:
+        description: Expected tarball SHA-256 (optional for manual recovery).
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG_PATTERN: '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)(\.[0-9A-Za-z-]+)*)?$'
+
+jobs:
+  pack:
+    if: github.repository == 'JeffSteinbok/carapace-obsidian' && github.event_name == 'release'
+    runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ github.run_attempt }}
+      digest: ${{ steps.pack.outputs.digest }}
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Require the reviewed version on main
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ $RELEASE_TAG_PATTERN && "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]
+          test "$RELEASE_TAG" = "v$(jq -er .version package.json)"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # npm ci runs this project's prepare script (npm run build).
+      - run: npm ci
+      - name: Pack without rebuilding
+        id: pack
+        run: |
+          set -euo pipefail
+          archive=$(npm pack --ignore-scripts --silent)
+          test "$archive" = "carapace-obsidian-${RELEASE_TAG#v}.tgz"
+          digest=$(sha256sum "$archive" | cut -d ' ' -f 1)
+          echo "$digest  $archive" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ github.run_attempt }}
+          path: carapace-obsidian-*.tgz
+          if-no-files-found: error
+
+  attach:
+    needs: pack
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-${{ needs.pack.outputs.attempt }}
+      - name: Attach the verified tarball without replacing an existing asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          DIGEST: ${{ needs.pack.outputs.digest }}
+        run: |
+          set -euo pipefail
+          archive="carapace-obsidian-${RELEASE_TAG#v}.tgz"
+          test "$(sha256sum "$archive" | cut -d ' ' -f 1)" = "$DIGEST"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
+          gh release upload "$RELEASE_TAG" "$archive" --repo "$GITHUB_REPOSITORY"
+
+  # Only this job can dispatch. No checkout, package code or OIDC here.
+  dispatch-clawhub:
+    needs: [pack, attach]
+    if: >-
+      github.repository == 'JeffSteinbok/carapace-obsidian' &&
+      github.event_name == 'release' && github.event.action == 'published' &&
+      !github.event.release.prerelease && !contains(github.event.release.tag_name, '-') &&
+      needs.attach.result == 'success'
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch ClawHub for the published tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          DIGEST: ${{ needs.pack.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ||
+                "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ||
+                ! "$DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Expected the stable release tag and package digest."
+            exit 1
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/dispatches" \
+            -H 'X-GitHub-Api-Version: 2026-03-10' -f ref="$RELEASE_TAG" \
+            -f "inputs[release-tag]=$RELEASE_TAG" -f "inputs[release-sha]=$GITHUB_SHA" -f "inputs[release-digest]=$DIGEST" \
+            --jq '"[Check ClawHub publication](" + .html_url + ")"' >> "$GITHUB_STEP_SUMMARY"
+
+  # ClawHub accepts trusted-publisher OIDC claims from workflow_dispatch.
+  clawhub:
+    if: github.repository == 'JeffSteinbok/carapace-obsidian' && github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: clawhub-${{ github.ref }}
+      cancel-in-progress: false
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release-tag }}
+      EXPECTED_DIGEST: ${{ inputs.release-digest }}
+      EXPECTED_SHA: ${{ inputs.release-sha }}
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Publish the release tarball to ClawHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          [[ "$RELEASE_TAG" =~ $RELEASE_TAG_PATTERN ]] ||
+            fail "Expected a stable release tag or an alpha, beta, or rc tag."
+          ref="refs/tags/$RELEASE_TAG"
+          [[ "$GITHUB_REF" == "$ref" ]] ||
+            fail "Dispatch this workflow from the same release tag supplied as release-tag."
+          version="${RELEASE_TAG#v}"
+          channel=latest
+          if [[ "$version" == *-* ]]; then
+            channel="${version#*-}"
+            channel="${channel%%.*}"
+          fi
+
+          release="$RUNNER_TEMP/release.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$release" ||
+            fail "Could not look up GitHub release $RELEASE_TAG."
+          jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft == false' "$release" >/dev/null ||
+            fail "GitHub release $RELEASE_TAG must be published."
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$ref" --jq .sha)" ||
+            fail "Could not resolve GitHub tag $ref."
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "GitHub tag $ref did not resolve to a commit SHA."
+          [[ "$commit" == "$GITHUB_SHA" && "${EXPECTED_SHA:-$commit}" == "$commit" ]] ||
+            fail "The tag, dispatch and release commits must agree."
+          main_base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main" --jq .merge_base_commit.sha) ||
+            fail "Could not verify that the release commit is reachable from main."
+          [[ "$main_base" == "$commit" ]] || fail "The release commit must be reachable from main."
+
+          filename="carapace-obsidian-$version.tgz"
+          archive="$RUNNER_TEMP/$filename"
+          asset_digest=$(jq -er --arg name "$filename" '.assets[] | select(.name == $name) | .digest' "$release") ||
+            fail "Missing release asset or SHA-256 digest."
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --output "$archive"
+          unset GH_TOKEN
+          sha256="$(sha256sum "$archive" | cut -d ' ' -f 1)"
+          [[ "$asset_digest" == "sha256:$sha256" && "${EXPECTED_DIGEST:-$sha256}" == "$sha256" ]] ||
+            fail "Release asset digest mismatch. Do not publish."
+
+          request="run=$GITHUB_RUN_ID&attempt=$GITHUB_RUN_ATTEMPT"
+          artifact="https://clawhub.ai/api/v1/packages/carapace-obsidian/versions/$version/artifact"
+          metadata="$RUNNER_TEMP/clawhub.json"
+          public="$RUNNER_TEMP/clawhub.tgz"
+          check_public() {
+            local status
+            status="$(curl -sS --max-time 20 --retry 2 -o "$metadata" -w '%{http_code}' "$artifact?$request&check=$1")" ||
+              fail "ClawHub lookup failed. Check the public version before retrying."
+            if [[ "$status" == 404 && "$(cat "$metadata")" == "Version not found" ]]; then
+              return 1
+            fi
+            [[ "$status" == 200 ]] || fail "Unexpected ClawHub artifact response (HTTP $status)."
+            jq -e --arg version "$version" --arg sha "$sha256" '
+              .package.name == "carapace-obsidian" and .version == $version and
+              .artifact.kind == "npm-pack" and .artifact.sha256 == $sha
+            ' "$metadata" >/dev/null || fail "ClawHub version or artifact digest mismatch. Do not republish."
+            curl -fsSL --max-time 30 --retry 3 --retry-all-errors "$artifact/download?$request" -o "$public" ||
+              fail "ClawHub lists $version but its public tarball could not be downloaded."
+            cmp -s "$archive" "$public" || fail "Public ClawHub tarball differs from the release asset. Do not republish."
+            echo "Verified public carapace-obsidian@$version against the release asset (SHA-256 $sha256)."
+          }
+
+          if check_public 0; then exit 0; fi
+          npm install --global --ignore-scripts clawhub@0.27.0 ||
+            fail "Could not install the pinned ClawHub CLI."
+          # Submit once. CLI --wait can mint a second publish token after a status 401.
+          # Only unauthenticated reads are safe while security checks run.
+          clawhub package publish "$archive" \
+            --source-repo "$GITHUB_REPOSITORY" \
+            --source-commit "$commit" \
+            --source-ref "$ref" \
+            --tags "$channel" --json ||
+            echo "::warning::ClawHub submission failed or was interrupted. Checking public availability without resubmitting."
+          for check in {1..60}; do
+            sleep 30
+            if check_public "$check"; then exit 0; fi
+          done
+          fail "ClawHub $version is not public. Inspect the publish attempt before dispatching publish.yml again on $RELEASE_TAG."
