@@ -12,9 +12,9 @@ Built with [carapace-plugin-sdk](https://github.com/JeffSteinbok/carapace-plugin
 
 ```
 ┌────────────────────┐        ┌───────────────────┐       ┌────────────────┐
-│  Obsidian Vault    │        │  Indexer Service  │       │  Plugin (r/w)  │
+│  Obsidian Vault    │        │  Indexer Service  │       │  Plugin        │
 │  (markdown files)  │──────> │  (chokidar watch) │──────>│  (VaultReader) │
-│                    │ watch  │  SQLite FTS5 DB   │ read  │  9 tools       │
+│                    │ watch  │  SQLite FTS5 DB   │ read  │  6–9 tools     │
 └────────────────────┘        └───────────────────┘       └────────────────┘
 ```
 
@@ -24,6 +24,10 @@ Built with [carapace-plugin-sdk](https://github.com/JeffSteinbok/carapace-plugin
 ---
 
 ## Tools
+
+The six search and reading tools are enabled by default. Set `allowWrites` to
+`true` to enable `vault_write` and `vault_append`. Set `allowPermanentDelete`
+to `true` separately to enable `vault_delete`, which bypasses the trash.
 
 | Tool | Description |
 |------|-------------|
@@ -123,7 +127,9 @@ Add the plugin to your `openclaw.json`:
         "enabled": true,
         "config": {
           "vaultRoot": "/path/to/your/vault",
-          "indexLocation": "~/.openclaw/obsidian-index.db"
+          "indexLocation": "~/.openclaw/obsidian-index.db",
+          "allowWrites": false,
+          "allowPermanentDelete": false
         }
       }
     }
@@ -141,7 +147,7 @@ systemctl --user restart openclaw-gateway
 launchctl kickstart -k gui/$(id -u)/ai.openclaw.gateway
 ```
 
-The plugin will appear in the gateway's plugin list and its 9 tools will be available to all agents.
+With this configuration, the plugin registers six tools in the gateway.
 
 ### Deploying a local build to OpenClaw
 
@@ -188,9 +194,14 @@ export OBSIDIAN_VAULT_INDEX_LOCATION="~/.openclaw/obsidian-index.db"
 ./dist/bin/obsidian-vault.js vault-read "Projects/My Note.md"
 ./dist/bin/obsidian-vault.js vault-recent
 ./dist/bin/obsidian-vault.js vault-tags
+
+# Optional note editing
+export OBSIDIAN_VAULT_ALLOW_WRITES=true
 ./dist/bin/obsidian-vault.js vault-write "Notes/New.md" "# Hello"
 ./dist/bin/obsidian-vault.js vault-append "Journal/2024-01-15.md" "- Added a note"
-./dist/bin/obsidian-vault.js vault-delete "Drafts/OldNote.md"
+
+# Optional permanent deletion (irreversible)
+OBSIDIAN_VAULT_ALLOW_PERMANENT_DELETE=true ./dist/bin/obsidian-vault.js vault-delete "Drafts/OldNote.md"
 ```
 
 ---
