@@ -140,6 +140,25 @@ describe("plugin entry", () => {
     expect(plugin.id).toBe("obsidian-vault");
   });
 
+  it.each([
+    [{}, []],
+    [{ allowWrites: "false", allowPermanentDelete: 1 }, []],
+    [{ allowWrites: true }, ["vault_write", "vault_append"]],
+    [{ allowPermanentDelete: true }, ["vault_delete"]],
+    [{ allowWrites: "true", allowPermanentDelete: "true" }, ["vault_write", "vault_append", "vault_delete"]],
+  ] as const)("registers only the requested mutations for %j", async (pluginConfig, mutations) => {
+    const { createEntry } = await import("../src/plugin/entry.js");
+    const names: string[] = [];
+    createEntry().register({
+      pluginConfig,
+      registerTool(_, options) { names.push(options!.name!); },
+    });
+    expect(names).toEqual([
+      "vault_search", "vault_read", "vault_recent", "vault_tags",
+      "vault_backlinks", "vault_related", ...mutations,
+    ]);
+  });
+
   it("declares all expected tools in contracts", async () => {
     const { createEntry } = await import("../src/plugin/entry.js");
     const entry = createEntry();

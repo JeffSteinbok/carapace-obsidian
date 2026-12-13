@@ -1,7 +1,7 @@
 /**
  * Obsidian plugin entry — creates the plugin registration for OpenClaw.
  *
- * Read-only access to an Obsidian vault. Queries the FTS5 index
+ * Vault reads with optional editing and deletion. Queries the FTS5 index
  * maintained by the obsidian-indexer service.
  */
 
@@ -71,15 +71,23 @@ function getReader(config: { vaultRoot: string; indexLocation?: string }): Vault
 // Plugin definition
 // ---------------------------------------------------------------------------
 
-export const createEntry = definePlugin({
+const createVaultEntry = definePlugin({
   id: "obsidian-vault",
   name: "Obsidian Vault",
-  description: "Read-only access to an Obsidian vault — search, read, and explore notes securely",
+  description: "Search, read and explore Obsidian notes. Editing and permanent deletion are separate opt-ins.",
 
   configSchema: Type.Object({
     vaultRoot: Type.String({
       description: "Absolute path to the Obsidian vault root directory",
     }),
+    allowWrites: Type.Optional(Type.Boolean({
+      description: "Allow creating, overwriting and appending notes",
+      default: false,
+    })),
+    allowPermanentDelete: Type.Optional(Type.Boolean({
+      description: "Allow permanently deleting notes without using the trash",
+      default: false,
+    })),
     indexLocation: Type.Optional(
       Type.String({
         description: "Path for the SQLite index database (must be outside vaultRoot)",
@@ -259,3 +267,30 @@ export const createEntry = definePlugin({
     }),
   ],
 });
+
+// The manifest describes every capability. Expose only enabled tools to the
+// host and CLI. The SDK reads CLI environment variables as strings.
+function enabled(value: unknown): boolean {
+  return value === true || value === "true";
+}
+
+export function createEntry() {
+  const entry = createVaultEntry();
+  return {
+    ...entry,
+    register(api: Parameters<typeof entry.register>[0]) {
+      const config = api.pluginConfig;
+      entry.register({
+        pluginConfig: config,
+        logger: api.logger,
+        registerTool(tool, options) {
+          const name = options?.name;
+          if (!name) throw new Error("Expected a named vault tool");
+          if (name === "vault_delete" && !enabled(config?.allowPermanentDelete)) return;
+          if ((name === "vault_write" || name === "vault_append") && !enabled(config?.allowWrites)) return;
+          api.registerTool(tool, options);
+        },
+      });
+    },
+  };
+}
