@@ -1,6 +1,6 @@
 {
   "name": "carapace-obsidian",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Search and explore an Obsidian vault in OpenClaw with a local SQLite index and optional note editing and deletion",
   "repository": {
     "type": "git",
