@@ -4,7 +4,7 @@
 
 # Carapace Obsidian
 
-[![ClawHub](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fclawhub.ai%2Fapi%2Fv1%2Fpackages%2Fcarapace-obsidian&query=%24.package.latestVersion&label=ClawHub&color=blue&style=flat)](https://clawhub.ai/jeffsteinbok/plugins/carapace-obsidian) [![CI](https://github.com/JeffSteinbok/carapace-obsidian/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JeffSteinbok/carapace-obsidian/actions/workflows/ci.yml)
+[![ClawHub](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fclawhub.ai%2Fapi%2Fv1%2Fpackages%2F%2540jeffsteinbok%252Fcarapace-obsidian&query=%24.package.latestVersion&label=ClawHub&color=blue&style=flat)](https://clawhub.ai/jeffsteinbok/plugins/carapace-obsidian) [![CI](https://github.com/JeffSteinbok/carapace-obsidian/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JeffSteinbok/carapace-obsidian/actions/workflows/ci.yml)
 
 Search and explore your Obsidian vault in OpenClaw with `carapace-obsidian`, built on the [Carapace plugin SDK](https://github.com/JeffSteinbok/carapace-plugin-sdk).
 
